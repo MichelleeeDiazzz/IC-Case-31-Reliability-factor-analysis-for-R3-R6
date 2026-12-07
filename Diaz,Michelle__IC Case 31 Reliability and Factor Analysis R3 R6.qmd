@@ -1,0 +1,230 @@
+---
+title: "Case 31: Reliability and Factor Analysis for R3 and R6"
+subtitle: "Employees Federal Credit Union"
+author: "Michelle Diaz"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: false
+    code-fold: true
+    code-tools: true
+    embed-resources: true
+    output-file: index.html
+    theme: cosmo
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+## Overview {.unnumbered}
+
+Case 31 has two multi-item scales. This report tests whether each one is a valid and reliable scale, and whether the items can be combined into a composite score in the next step of the analysis.
+
+| Research question | Construct | Items |
+|---|---|---|
+| R3 | Attitude toward employee proficiency | Q3 to Q6 |
+| R6 | Attitude toward operational effectiveness (metric items only) | Q31 to Q34 |
+
+The order follows the assignment. First, factor analysis checks **convergent validity** for each scale: one factor should emerge, and the communalities and loadings should be large. Second, a factor analysis of all eight items checks **discriminant validity**: the items should fall on the factor they are supposed to represent. Last, Cronbach's alpha checks **reliability**.
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(haven)
+library(psych)
+library(gt)
+
+data <- read_sav("Case 31 Data_efcu_1_MD_cleaned.sav")
+
+num <- \(x) x |> mutate(across(everything(), as.numeric))
+r3   <- data |> select(q3:q6)           |> num()
+r6   <- data |> select(q31:q34)         |> num()
+all8 <- data |> select(q3:q6, q31:q34)  |> num()
+
+nrow(data)
+```
+
+Both scales are 5-point agreement items, so they are treated as interval, as in the data analysis table. I used maximum likelihood factor extraction (`fm = "ml"`) and the correlation matrix of the items. No items were recoded for this assignment.
+
+```{r}
+#| label: helper
+# Helper: one-factor solution as a table (loading, communality, uniqueness)
+one_factor <- function(x) {
+  f <- fa(x, nfactors = 1, fm = "ml")
+  tibble(
+    item        = rownames(f$loadings),
+    loading     = round(as.numeric(f$loadings), 2),
+    communality = round(f$communality, 2),
+    uniqueness  = round(f$uniquenesses, 2)
+  )
+}
+
+# Helper: adequacy tests
+adequacy <- function(x) {
+  k <- KMO(x)
+  b <- cortest.bartlett(cor(x, use = "pairwise"), n = nrow(na.omit(x)))
+  tibble(
+    KMO        = round(k$MSA, 2),
+    Bartlett_chisq = round(b$chisq, 1),
+    df         = b$df,
+    p          = format.pval(b$p.value, digits = 3, eps = .001)
+  )
+}
+```
+
+# Factor Analysis and Convergent Validity
+
+## R3: Attitude toward employee proficiency (Q3 to Q6)
+
+```{r}
+#| label: tbl-r3-adequacy
+#| tbl-cap: "R3: Is the data suitable for factor analysis?"
+adequacy(r3) |> gt()
+```
+
+```{r}
+#| label: tbl-r3-eigen
+#| tbl-cap: "R3: Eigenvalues of the correlation matrix"
+tibble(factor = 1:4,
+       eigenvalue = round(eigen(cor(r3, use = "pairwise"))$values, 2)) |> gt()
+```
+
+```{r}
+#| label: tbl-r3-loadings
+#| tbl-cap: "R3: One-factor solution"
+one_factor(r3) |> gt()
+```
+
+```{r}
+#| label: fig-r3-scree
+#| fig-cap: "R3 scree plot"
+scree(r3, factors = FALSE, pc = TRUE)
+```
+
+**What this means.** The KMO and Bartlett's test show the four items are correlated enough for factor analysis (@tbl-r3-adequacy). Only one eigenvalue is above 1, so one factor emerges (@tbl-r3-eigen, @fig-r3-scree), which is what we expect for one construct. All four standardized loadings are between .73 and .93, above the .70 level that counts as strong, and the communalities are large (@tbl-r3-loadings). Q4 is the strongest indicator and Q6 the weakest. **R3 shows convergent validity.**
+
+## R6: Attitude toward operational effectiveness (Q31 to Q34)
+
+```{r}
+#| label: tbl-r6-adequacy
+#| tbl-cap: "R6: Is the data suitable for factor analysis?"
+adequacy(r6) |> gt()
+```
+
+```{r}
+#| label: tbl-r6-eigen
+#| tbl-cap: "R6: Eigenvalues of the correlation matrix"
+tibble(factor = 1:4,
+       eigenvalue = round(eigen(cor(r6, use = "pairwise"))$values, 2)) |> gt()
+```
+
+```{r}
+#| label: tbl-r6-loadings
+#| tbl-cap: "R6: One-factor solution"
+one_factor(r6) |> gt()
+```
+
+```{r}
+#| label: fig-r6-scree
+#| fig-cap: "R6 scree plot"
+scree(r6, factors = FALSE, pc = TRUE)
+```
+
+**What this means.** The four items do not behave like one construct (@tbl-r6-loadings). Only Q32 (prompt loan processing) loads strongly, at about 1.00. Q31, Q33, and Q34 all load below .40, and their communalities are low, so most of their variance is not explained by the factor. A loading this close to 1.00 means Q32 dominates the factor. It does not mean Q32 perfectly measures the construct, and a value that high can also be a statistical quirk of the model. **R6 does not show convergent validity.**
+
+# Discriminant Validity: All Eight Items Together
+
+```{r}
+#| label: tbl-all8-adequacy
+#| tbl-cap: "All eight items: suitability for factor analysis"
+adequacy(all8) |> gt()
+```
+
+```{r}
+#| label: tbl-all8-eigen
+#| tbl-cap: "All eight items: eigenvalues"
+tibble(factor = 1:8,
+       eigenvalue = round(eigen(cor(all8, use = "pairwise"))$values, 2)) |> gt()
+```
+
+```{r}
+#| label: tbl-all8-loadings
+#| tbl-cap: "Two-factor solution (maximum likelihood, oblimin rotation)"
+f8 <- fa(all8, nfactors = 2, fm = "ml", rotate = "oblimin")
+
+as.data.frame(unclass(f8$loadings)) |>
+  rownames_to_column("item") |>
+  mutate(across(where(is.numeric), \(x) round(x, 2))) |>
+  gt()
+```
+
+```{r}
+#| label: all8-factor-correlation
+round(f8$Phi, 2)
+```
+
+**What this means.** The employee items (Q3 to Q6) load together on one factor, with loadings between .68 and .90. The operational items load mainly on a separate factor, led by Q32 (about .99) and, more weakly, Q34 (@tbl-all8-loadings). The two factors correlate at about .39, so the scales are related but not the same thing. Because the two sets of items separate into different factors, the results support **discriminant validity** between the employee scale and the operational scale. One caution: apart from Q32, the operational items load weakly, so that factor is the shakier of the two.
+
+# Reliability
+
+```{r}
+#| label: r3-alpha
+a3 <- alpha(r3)
+a3$total[c("raw_alpha", "std.alpha", "average_r")] |> round(2)
+```
+
+```{r}
+#| label: tbl-r3-alpha-drop
+#| tbl-cap: "R3: Alpha if an item is dropped, and item-total correlations"
+bind_cols(
+  item = rownames(a3$alpha.drop),
+  alpha_if_dropped = round(a3$alpha.drop$raw_alpha, 2),
+  item_total_r = round(a3$item.stats$r.drop, 2)
+) |> gt()
+```
+
+```{r}
+#| label: r6-alpha
+a6 <- alpha(r6)
+a6$total[c("raw_alpha", "std.alpha", "average_r")] |> round(2)
+```
+
+```{r}
+#| label: tbl-r6-alpha-drop
+#| tbl-cap: "R6: Alpha if an item is dropped, and item-total correlations"
+bind_cols(
+  item = rownames(a6$alpha.drop),
+  alpha_if_dropped = round(a6$alpha.drop$raw_alpha, 2),
+  item_total_r = round(a6$item.stats$r.drop, 2)
+) |> gt()
+```
+
+**R3.** Cronbach's alpha is .87, above the usual .70 cutoff, and dropping any item does not raise it (@tbl-r3-alpha-drop). R3 is **reliable**.
+
+**R6.** Cronbach's alpha is .47, well below .70, so the four items are **not reliable as a combined scale** (@tbl-r6-alpha-drop). This matches the factor analysis: the items do not measure one thing.
+
+# Implications for the Next Step
+
+```{r}
+#| label: tbl-summary
+#| tbl-cap: "Summary of the validity and reliability results"
+tribble(
+  ~Scale, ~`Convergent validity`, ~Alpha, ~Decision,
+  "R3: Employee proficiency (Q3 to Q6)", "Yes: one factor, loadings .73 to .93", ".87", "Create a composite score",
+  "R6: Operational effectiveness (Q31 to Q34)", "No: only Q32 loads strongly", ".47", "Do not create a composite; analyze items separately"
+) |> gt()
+```
+
+**R3: build a composite.** The four items load on a single factor (.73 to .93) and alpha is .87, so they measure one construct. In the next step I will average Q3 to Q6 into one employee proficiency score.
+
+**R6: keep the items separate.** The four items do not form one coherent factor. Only Q32 loads strongly, the others load below .40, and alpha is .47. A composite would let Q32 dominate and add little from the other three, so I will not average them. Q31, Q32, Q33, and Q34 should be analyzed as separate single items, and conclusions about operational effectiveness should be made item by item.
+
+**Across both scales.** When all eight items are analyzed together, the employee items and the operational items fall on different factors (factor correlation about .39), so the two scales are distinct.
+
+## Appendix {.unnumbered}
+
+- [GitHub Pages report](https://michelleeediazzz.github.io/REPO-NAME/)
+- [GitHub Repo for Case 31](https://github.com/MichelleeeDiazzz/REPO-NAME)
